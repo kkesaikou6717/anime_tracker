@@ -38,6 +38,9 @@ data/logs/
 # 运行时数据
 data/
 
+# 本地测试数据
+testdata/
+
 # Docker
 .docker/
 

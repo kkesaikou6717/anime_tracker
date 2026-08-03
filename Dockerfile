@@ -25,6 +25,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # 复制源码
 COPY src/ ./src/
 COPY config/ ./config/
+COPY scripts/ ./scripts/
+COPY web/ ./web/
 
 # 创建 data 目录挂载点
 RUN mkdir -p /app/data/logs

@@ -72,7 +72,11 @@ class DMHYSearch:
                 break
 
             soup = BeautifulSoup(resp.text, "lxml")
+            # DMHY 结构变更兼容：id 可能在 <table> 或 <tbody> 上
             tbody = soup.find("tbody", id="topic_list")
+            if not tbody:
+                table = soup.find("table", id="topic_list")
+                tbody = table.find("tbody") if table else None
 
             if not tbody:
                 logger.debug(f"DMHY 搜索结果为空 (page={page})")
@@ -103,11 +107,16 @@ class DMHYSearch:
 
     def _parse_row(self, row) -> Optional[Dict]:
         """解析搜索结果行"""
-        # 获取标题
-        title_tag = row.find("a", class_="sort-2")
+        # 标题：优先 td.title 内的详情链接（当前结构），兼容旧结构 sort-2
+        title_td = row.find("td", class_="title")
+        title_tag = None
+        if title_td:
+            title_tag = title_td.find("a", href=re.compile(r"/topics/view/"))
+        if not title_tag:
+            title_tag = row.find("a", class_="sort-2")
         if not title_tag:
             return None
-        title = title_tag.get("title", "").strip() or title_tag.text.strip()
+        title = (title_tag.get("title", "") or "").strip() or title_tag.get_text(strip=True)
 
         # 详情页链接
         detail_url = title_tag.get("href", "")
@@ -116,37 +125,45 @@ class DMHYSearch:
 
         # 字幕组标签
         sub_group = ""
-        tag_span = row.find("span", class_="tag")
+        tag_span = title_td.find("span", class_="tag") if title_td else None
         if tag_span:
-            sub_group = tag_span.text.strip()
+            tag_a = tag_span.find("a")
+            sub_group = (tag_a.get_text(strip=True) if tag_a else tag_span.get_text(strip=True))
+        if not sub_group:
+            m = re.match(r"\[([^\]]+)\]", title)
+            if m:
+                sub_group = m.group(1)
 
         # 磁力链接
         magnet = ""
-        magnet_tag = row.find("a", class_="magnet")
+        magnet_tag = row.find("a", class_="arrow-magnet") or row.find("a", class_="magnet")
         if magnet_tag:
             magnet = magnet_tag.get("href", "")
+            if not magnet.startswith("magnet:"):
+                magnet = ""
 
         # 种子链接
         torrent_url = ""
-        torrent_tag = row.find("a", class_="download")
+        torrent_tag = row.find("a", class_="download-xl") or row.find("a", class_="download")
         if torrent_tag:
-            torrent_url = torrent_tag.get("href", "")
+            href = torrent_tag.get("href", "")
+            if href and not href.startswith("javascript:"):
+                torrent_url = href
 
         # 大小
         size = ""
-        size_td = row.select_one("td:nth-child(6)")
+        tds = row.find_all("td")
+        size_td = tds[4] if len(tds) >= 5 else None
         if size_td:
-            size = size_td.text.strip()
+            size = size_td.get_text(strip=True)
 
         # 日期
         date = ""
-        date_span = row.find("span", string=re.compile(r"\d{4}-\d{2}-\d{2}"))
+        date_span = row.find("span", string=re.compile(r"\d{4}[-/]\d{2}[-/]\d{2}"))
         if date_span:
-            date = date_span.text.strip()
-        else:
-            date_td = row.select_one("td:nth-child(2)")
-            if date_td:
-                date = date_td.text.strip()
+            date = date_span.get_text(strip=True)
+        elif tds:
+            date = tds[0].get_text(" ", strip=True)
 
         return {
             "title": title,

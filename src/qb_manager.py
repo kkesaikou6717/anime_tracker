@@ -24,15 +24,22 @@ class QBitManager:
         self.base_url = cfg.get("url", "http://localhost:8085")
         self.username = cfg.get("username", "admin")
         self.password = cfg.get("password", "")
+        self.api_key = cfg.get("api_key", "")
 
-        if not self.password:
+        if not self.password and not self.api_key:
             logger.warning("qBittorrent 密码未配置！请设置 QB_PASSWORD 环境变量")
+            logger.warning("qBittorrent 5.x 也可使用 API Key：QB_API_KEY 环境变量（Authorization: Bearer <key>）")
 
         self.client = httpx.Client(
             base_url=self.base_url,
             timeout=30.0,
         )
         self._authenticated = False
+        if self.api_key:
+            # qB 5.x API Key 认证：无需登录流程
+            self.client.headers["Authorization"] = f"Bearer {self.api_key}"
+            self._authenticated = True
+            logger.debug("qBittorrent 使用 API Key 认证")
 
     def close(self):
         self.client.close()
@@ -40,6 +47,11 @@ class QBitManager:
     def _ensure_auth(self):
         """确保已登录"""
         if self._authenticated:
+            return
+
+        if self.api_key:
+            self.client.headers["Authorization"] = f"Bearer {self.api_key}"
+            self._authenticated = True
             return
 
         try:

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>诊断 — Anime Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav>
+    <a href="index.html">Dashboard</a>
+    <a href="season.html">选番</a>
+    <a href="tracking.html">追番 / 缺集</a>
+    <a href="search.html">手动搜索</a>
+    <a href="seed.html">做种</a>
+    <a href="settings.html">设置</a>
+    <a href="diagnostic.html" class="active">诊断</a>
+  </nav>
+  <main>
+    <h1>系统诊断</h1>
+    <div class="form-row">
+      <button onclick="run('all')">全量检测</button>
+      <button class="secondary" onclick="run('network')">网络</button>
+      <button class="secondary" onclick="run('filesystem')">文件</button>
+      <button class="secondary" onclick="run('database')">数据库</button>
+      <button class="secondary" onclick="run('api')">接口</button>
+      <button class="secondary" onclick="run('config')">配置</button>
+      <button class="secondary" onclick="copyReport()">复制报告</button>
+    </div>
+    <div id="summary" class="cards" style="margin-bottom:14px"></div>
+    <div id="report"><span class="muted">点击上方按钮运行检测。</span></div>
+  </main>
+  <script>
+    let lastReport = null;
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    async function j(url, opt) {
+      const r = await fetch(url, opt);
+      if (!r.ok) throw new Error((await r.text()) || r.status);
+      return r.json();
+    }
+    function render(report) {
+      lastReport = report;
+      const s = report.summary || {};
+      document.getElementById("summary").innerHTML =
+        `<div class="card"><div class="num status-ok">${s.passed ?? 0}</div><div class="label">通过</div></div>` +
+        `<div class="card"><div class="num status-failed">${s.failed ?? 0}</div><div class="label">失败</div></div>` +
+        `<div class="card"><div class="num status-warning">${s.warning ?? 0}</div><div class="label">警告</div></div>` +
+        `<div class="card"><div class="num status-skipped">${s.skipped ?? 0}</div><div class="label">跳过</div></div>`;
+      const rows = (report.items || []).map(i =>
+        `<tr><td><span class="pill ${i.status}">${i.status}</span></td><td>${esc(i.category)}</td>
+         <td>${esc(i.item)}</td><td>${i.duration_ms}ms</td><td>${esc(i.error || "")}</td>
+         <td class="muted">${esc(i.detail || i.advice || "")}</td></tr>`).join("");
+      document.getElementById("report").innerHTML = `<table>
+        <thead><tr><th>状态</th><th>分类</th><th>检测项</th><th>耗时</th><th>错误</th><th>说明</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="6" class="muted">无数据</td></tr>`}</tbody></table>`;
+    }
+    async function run(category) {
+      const r = await j("/api/diagnostic/run", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category, timeout: 15 }),
+      });
+      render(r);
+    }
+    async function copyReport() {
+      if (!lastReport) return alert("请先运行检测");
+      const lines = lastReport.items.map(i => `[${i.status}] ${i.item} (${i.duration_ms}ms)${i.error ? " - " + i.error : ""}`);
+      await navigator.clipboard.writeText(lines.join("\n"));
+      alert("已复制");
+    }
+    j("/api/diagnostic/result").then(r => { if (r.items && r.items.length) render(r); }).catch(() => {});
+  </script>
+</body>
+</html>

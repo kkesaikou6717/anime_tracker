@@ -9,6 +9,8 @@
 """
 
 import logging
+import re
+import shutil
 from pathlib import Path
 from typing import Dict, List
 
@@ -17,6 +19,13 @@ from qb_manager import get_qb
 from notifier import get_notifier
 
 logger = logging.getLogger(__name__)
+
+
+def _sanitize_dirname(name: str) -> str:
+    """清理目录名中的非法字符"""
+    name = re.sub(r'[\\/:*?"<>|]', '', name or "")
+    name = name.strip()
+    return name if name else "Unknown"
 
 
 def _clean_temp_dir(temp_path: str, base_temp: str):
@@ -43,7 +52,6 @@ def _clean_temp_dir(temp_path: str, base_temp: str):
 
         if cp.is_dir():
             # 删除整个目录
-            import shutil
             shutil.rmtree(cp, ignore_errors=True)
             logger.info(f"手动清理 Temp 目录: {cp}")
         elif cp.is_file():
@@ -81,6 +89,11 @@ def check_and_clean_seeds() -> Dict:
         name = t.get("name", "")
         content_path = t.get("content_path", "")
 
+        # 白名单跳过（用户希望保留做种）
+        if db.is_seed_ignored(info_hash):
+            logger.info(f"忽略清理白名单: {name}")
+            continue
+
         # 更新做种统计到数据库
         db.update_seeding_stats(info_hash, ratio, seeding_time)
 
@@ -100,6 +113,15 @@ def check_and_clean_seeds() -> Dict:
             conn.close()
 
             if row:
+                # 删除前校验 Anime 目录已有副本（防数据丢失）
+                anime_root = Path(dirs.get("anime", "/volume1/Video/已归档/Anime"))
+                archive_dir = anime_root / _sanitize_dirname(row["title_cn"] or name)
+                if not archive_dir.exists() or not any(archive_dir.iterdir()):
+                    msg = f"Anime 目录无副本，跳过清理: {name}"
+                    logger.warning(msg)
+                    result["errors"].append(msg)
+                    continue
+
                 # 🗑️ 删除 qBittorrent 中的种子（同时删除 Temp 文件）
                 qb.delete_torrents([t.get("hash", "")], delete_files=True)
                 db.mark_seed_cleaned(row["id"])

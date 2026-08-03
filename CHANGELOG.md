@@ -1,9 +1,43 @@
-# CHANGELOG — v0.1
+# CHANGELOG
 
-> 版本号统一为 **0.1**（本地 / GitHub / Docker 镜像保持一致）
+## v0.2（2026-08-04）
+
+> 版本号统一为 **0.2**（本地 / GitHub / Docker 镜像保持一致）
 > 内容以最新代码为准
 
-## 架构
+### 新增功能（对齐 User / Tech / Frontend Design）
+
+- 数据库：anime_tracking 新增 `start_episode` / `backfill_done` / `rss_url` / `plex_key`（自动迁移）；新增 `settings`（Web 设置）与 `diagnostic_log`（诊断记录）表
+- 季中部署补档：`POST /api/tracking/{id}/backfill` + 每小时搜索自动按 `start_episode` 补齐缺失集，完成后自动标记
+- Plex 集成：`src/plex_client.py`（身份 / 媒体库 / 条目 / 刷新 / 每日同步缺集检测），接口 `/api/plex/libraries`、`/api/plex/sync`，每日 03:30 定时同步
+- RSS 下载：`src/dmhy_rss.py` 拉取解析，每小时搜索改为 RSS 优先、网页搜索兜底
+- 系统诊断：`src/diagnostic.py` 五类测试（网络 / 文件 / 数据库 / 接口 / 配置），接口 `/api/diagnostic/run`、`/api/diagnostic/result`，每日 03:30 自检
+- Web 设置：`/api/config` 读写（下载路径 / Plex / RSS / 做种阈值 / 磁盘阈值 / 字幕组 / 分辨率），保存前自动测试连接
+- 做种管理：支持「忽略清理」白名单（`/api/seed/ignore`），删除前校验 Anime 目录已有副本（防误删）
+- 磁盘空间检测：低于阈值（默认 20GB）暂停下载并预警
+- 归档回退：`POST /api/tracking/{id}/restore`（archived → ongoing）
+- Web 前端：`web/` 静态页面（Dashboard / 选番 / 追番 / 缺集确认 / 手动搜索 / 做种 / 设置 / 诊断），FastAPI 自动挂载
+- qBittorrent：支持 qB 5.x Bearer API Key 认证（`QB_API_KEY`）
+- 工具：`scripts/api_check.py` API 可用性检测（只读，读取 `.env`），测试 compose：`docker-compose.test.yml`
+
+### 修复
+
+- 动漫花园搜索解析兼容改版（`id="topic_list"` 移到 table、标题 / 磁力 / 大小列结构变化）
+- Bangumi API 地址：`api.bangumi.tv` → `api.bgm.tv`
+- `api.bgm.tv` 301 重定向：httpx 客户端开启 `follow_redirects=True`
+- 模块级 `config.resolution` 属性访问异常
+- Plex 条目枚举类型参数改为数字（show=2）
+- 做种清理默认时长统一为 24 小时（移除硬编码 72h）
+
+### 测试
+
+- 42 个测试用例（部署 / 配置 / 数据库 / API / 选番补档 / Plex / 扫描 / 归档 / 做种 / 诊断 / 前端 / 安全），本地容器执行：39 通过 / 3 跳过（集成类）/ 0 失败；详见 `System Design/Test.md`（本地，不上传）
+
+## v0.1（2026-08-03）
+
+> 版本号统一为 **0.1**（本地 / GitHub / Docker 镜像保持一致）
+
+### 架构
 
 ```
 旧架构（废弃）:
@@ -16,7 +50,7 @@
   /volume1/Video/已归档/Anime/       ← 最终存储（唯一目录）
 ```
 
-## 流程
+### 流程
 
 ```
 ① 下载链接 → qBittorrent → 保存到 /volume1/Temp/
@@ -30,7 +64,7 @@
 ⑤ 删除 qB 任务 + 清理 Temp 文件
 ```
 
-## 环境变量
+### 环境变量
 
 | 变量 | 说明 |
 |------|------|
@@ -43,7 +77,7 @@
 | `SEEDING_MIN_HOURS` | 做种最小时长（小时，默认 24） |
 | `LOG_CONFIG` | 日志配置文件路径（默认 config/logging.yaml） |
 
-## API 接口
+### API 接口
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
@@ -62,26 +96,7 @@
 | POST | `/api/report/trigger` | 手动触发日报 |
 | POST | `/api/retry/unscraped` | 重试未刮削文件 |
 
-## 模块清单
-
-| 文件 | 说明 |
-|------|------|
-| `src/main.py` | 入口：加载配置、初始化数据库、启动 FastAPI + 调度器 |
-| `src/api_server.py` | REST API，14 个接口 |
-| `src/scheduler.py` | 定时任务 + 下载→复制→刮削流程 |
-| `src/bangumi.py` | Bangumi API 封装 |
-| `src/dmhy_search.py` | 动漫花园搜索与种子解析 |
-| `src/qb_manager.py` | qBittorrent WebUI API |
-| `src/tmm_trigger.py` | TMM HTTP API 触发 |
-| `src/seed_manager.py` | 做种检查与清理 |
-| `src/archive_manager.py` | 归档（仅更新 DB 状态，不移动文件） |
-| `src/multi_season.py` | 多季目录处理 |
-| `src/db.py` | SQLite 数据库 |
-| `src/init_scanner.py` | 初始扫描 |
-| `src/notifier.py` | Server酱 通知 |
-| `src/config.py` | 配置加载 + 环境变量覆盖 |
-
-## 部署说明
+### 部署说明
 
 1. 备份现有 config.yaml（特别是 QB_PASSWORD / TMM_API_KEY）
 2. 复制新代码到 NAS

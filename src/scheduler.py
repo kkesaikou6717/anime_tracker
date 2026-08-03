@@ -150,18 +150,30 @@ def job_search_new_episodes():
     logger.info("=" * 50)
     logger.info("[定时任务] 开始搜索新集...")
 
+    qb = get_qb()
+    notifier = get_notifier()
+    dirs = config.get_directories()
+    temp_dir = dirs.get("temp", "/volume1/Temp")
+
+    # 磁盘空间检测：低于阈值暂停本轮下载
+    try:
+        usage = shutil.disk_usage(temp_dir)
+        free_gb = usage.free / 1024 / 1024 / 1024
+        min_gb = config.get_disk_config().get("min_free_space_gb", 20)
+        if free_gb < min_gb:
+            msg = f"磁盘剩余 {free_gb:.1f}GB < {min_gb}GB，暂停本轮下载"
+            logger.warning(msg)
+            notifier.notify_error("磁盘空间不足", msg)
+            return
+    except OSError as e:
+        logger.warning(f"磁盘空间检测失败: {e}")
+
     tracking_list = db.get_tracking_list(status="ongoing")
     if not tracking_list:
         logger.info("暂无进行中的追番")
         return
 
-    dmhy = get_dmhy()
-    qb = get_qb()
-    notifier = get_notifier()
-
     found_new = 0
-    directories = config.get_directories()
-    download_dir = directories.get("download", "/volume1/Video/Download")
 
     for anime in tracking_list:
         anime_id = anime["id"]
@@ -169,35 +181,40 @@ def job_search_new_episodes():
         preferred_group = anime.get("sub_group", "")
 
         # 获取已下载的集数
-        downloaded = db.get_downloaded_episodes(anime_id)
-        max_downloaded = max(downloaded) if downloaded else 0
-
-        # 搜索下一集
-        next_ep = max_downloaded + 1
+        downloaded_set = set(db.get_downloaded_episodes(anime_id))
+        max_downloaded = max(downloaded_set) if downloaded_set else 0
 
         # 如果已知总集数，检查是否已完结
         total = anime.get("total_episodes", 0)
+        backfill_done = bool(anime.get("backfill_done"))
+        backfill_pending = not backfill_done and anime.get("start_episode", 1) or 0
+
+        # 季中补档：优先补齐 [start_episode, total] 范围内缺失集
+        if not backfill_done and backfill_pending:
+            start = int(anime.get("start_episode") or 1)
+            upper = total if total else max(max_downloaded + 1, start) + 3
+            missing = [e for e in range(start, upper + 1) if e not in downloaded_set]
+            if missing:
+                next_ep = missing[0]
+            else:
+                db.mark_backfill_done(anime_id)
+                logger.info(f"[{title_cn}] 补档完成（EP{start}~{upper}）")
+                next_ep = max_downloaded + 1
+        else:
+            next_ep = max_downloaded + 1
+
         if total and max_downloaded >= total:
             logger.info(f"[{title_cn}] 已完结 ({max_downloaded}/{total})")
             continue
 
-        result = dmhy.search_anime_episode(
-            title_cn=title_cn,
-            episode=next_ep,
-            preferred_sub_group=preferred_group,
-            resolution="1080p",
-        )
+        # RSS 优先，网页搜索兜底
+        result = _search_episode(title_cn, next_ep, preferred_group)
 
         if not result:
             # 尝试搜索 max_downloaded + 1 ~ max_downloaded + 3
             # 可能错过了一集
             for ep in range(next_ep + 1, next_ep + 4):
-                result = dmhy.search_anime_episode(
-                    title_cn=title_cn,
-                    episode=ep,
-                    preferred_sub_group=preferred_group,
-                    resolution="1080p",
-                )
+                result = _search_episode(title_cn, ep, preferred_group)
                 if result:
                     next_ep = ep
                     break
@@ -224,7 +241,7 @@ def job_search_new_episodes():
             logger.warning(f"[{title_cn}] EP{next_ep} 无磁力链接")
             continue
 
-        if qb.add_torrent(magnet, save_path=f"{download_dir}/{title_cn}"):
+        if qb.add_torrent(magnet, save_path=f"{temp_dir}/{title_cn}"):
             # 记录下载
             db.insert_download({
                 "anime_id": anime_id,
@@ -243,6 +260,21 @@ def job_search_new_episodes():
 
     logger.info(f"[定时任务] 搜索完成，新增 {found_new} 个下载")
     logger.info("=" * 50)
+
+
+def _search_episode(title_cn: str, episode: int, preferred_group: str,
+                    resolution: str = "1080p"):
+    """RSS 优先搜索，失败降级网页搜索"""
+    try:
+        from dmhy_rss import get_rss
+        result = get_rss().search_anime_episode(
+            title_cn, episode, preferred_group, resolution)
+        if result:
+            return result
+    except Exception as e:
+        logger.warning(f"RSS 搜索失败，降级网页搜索 [{title_cn} EP{episode}]: {e}")
+    return get_dmhy().search_anime_episode(
+        title_cn, episode, preferred_group, resolution)
 
 
 def job_daily_report():
@@ -279,6 +311,61 @@ def job_archive_check():
     result = check_and_archive()
     if result.get("action"):
         logger.info(f"[定时任务] 归档操作: {result}")
+
+
+def job_plex_sync():
+    """每日 Plex 媒体库同步（生成缺集清单，不自动补档）"""
+    logger.info("[定时任务] 开始 Plex 媒体库同步...")
+    try:
+        from plex_client import get_plex
+        plex = get_plex()
+        if not plex.enabled:
+            logger.info("Plex 未配置，跳过同步")
+            return
+        result = plex.sync_library()
+        if not result.get("ok"):
+            get_notifier().notify_error("Plex 同步失败", result.get("error", "未知错误"))
+            return
+        logger.info(
+            f"[定时任务] Plex 同步完成: 匹配 {result.get('tracking_matched')} 部, "
+            f"缺集 {result.get('missing_count')} 条"
+        )
+        if result.get("missing_count", 0) > 0:
+            get_notifier().notify_error(
+                "Plex 缺集提醒",
+                f"检测到 {result.get('missing_count')} 个缺失剧集，"
+                f"请到 Web 页面「缺集确认」查看并确认补档"
+            )
+    except Exception as e:
+        logger.error(f"Plex 同步异常: {e}")
+
+
+def job_diagnostic_selfcheck():
+    """每日快速自检（network + database + filesystem），失败推送通知"""
+    logger.info("[定时任务] 开始每日自检...")
+    try:
+        from diagnostic import run_diagnostic
+        report = run_diagnostic("network", timeout=10)
+        report2 = run_diagnostic("database", timeout=10)
+        report3 = run_diagnostic("filesystem", timeout=10)
+        items = report["items"] + report2["items"] + report3["items"]
+        failed = [i for i in items if i["status"] == "failed"]
+        warning = [i for i in items if i["status"] == "warning"]
+        if failed:
+            lines = [f"❌ {i['item']}: {i['error']}（{i['advice'] or '无建议'}）" for i in failed]
+            get_notifier().notify_error(
+                f"自检失败 {len(failed)} 项",
+                "\n".join(lines) or "自检失败"
+            )
+        elif warning:
+            get_notifier().notify_error(
+                f"自检警告 {len(warning)} 项",
+                "功能降级但不影响运行，详见 Web 诊断页"
+            )
+        else:
+            logger.info("每日自检全部通过")
+    except Exception as e:
+        logger.error(f"每日自检异常: {e}")
 
 
 def job_download_monitor():
@@ -414,6 +501,29 @@ def setup_scheduler():
         IntervalTrigger(minutes=10, timezone=TZ_SHANGHAI),
         id="download_monitor",
         name="下载监控",
+        replace_existing=True,
+    )
+
+    # 每日 03:30 Plex 媒体库同步（规划落地）
+    try:
+        from plex_client import get_plex
+        if get_plex().enabled:
+            scheduler.add_job(
+                job_plex_sync,
+                CronTrigger(hour=3, minute=30, timezone=TZ_SHANGHAI),
+                id="plex_sync",
+                name="Plex 媒体库同步",
+                replace_existing=True,
+            )
+    except Exception as e:
+        logger.warning(f"Plex 同步任务未注册: {e}")
+
+    # 每日 03:30 快速自检（随 Plex 同步）
+    scheduler.add_job(
+        job_diagnostic_selfcheck,
+        CronTrigger(hour=3, minute=30, timezone=TZ_SHANGHAI),
+        id="diagnostic_selfcheck",
+        name="每日自检",
         replace_existing=True,
     )
 

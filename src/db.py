@@ -7,6 +7,7 @@ SQLite 数据库模块
 
 import sqlite3
 import os
+import json
 import logging
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -74,6 +75,12 @@ def init_db():
         )
     """)
 
+    # 兼容旧库：为 anime_tracking 补充规划字段（列不存在时自动添加）
+    _ensure_column(conn, "anime_tracking", "start_episode", "INTEGER DEFAULT 1")
+    _ensure_column(conn, "anime_tracking", "backfill_done", "INTEGER DEFAULT 0")
+    _ensure_column(conn, "anime_tracking", "rss_url", "TEXT")
+    _ensure_column(conn, "anime_tracking", "plex_key", "TEXT")
+
     # ===== download_history — 下载历史 =====
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS download_history (
@@ -111,6 +118,29 @@ def init_db():
         )
     """)
 
+    # ===== settings — Web 设置（覆盖 yaml） =====
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS settings (
+            key         TEXT PRIMARY KEY,
+            value       TEXT,
+            updated_at  DATETIME DEFAULT (datetime('now', 'localtime'))
+        )
+    """)
+
+    # ===== diagnostic_log — 诊断记录（仅保留最近一次全量结果） =====
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS diagnostic_log (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            category     TEXT,
+            item         TEXT,
+            status       TEXT,
+            duration_ms  INTEGER,
+            error        TEXT,
+            detail       TEXT,
+            created_at   DATETIME DEFAULT (datetime('now', 'localtime'))
+        )
+    """)
+
     # ===== 索引 =====
     cursor.execute("""
         CREATE INDEX IF NOT EXISTS idx_download_anime_ep
@@ -134,6 +164,14 @@ def init_db():
     logger.info(f"数据库初始化完成: {get_db_path()}")
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str):
+    """列不存在时执行 ALTER TABLE ADD COLUMN（兼容旧库迁移）"""
+    cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        logger.info(f"数据库迁移: {table} 新增列 {column}")
+
+
 # ============================================================
 # anime_tracking CRUD
 # ============================================================
@@ -155,7 +193,8 @@ def upsert_tracking(anime: Dict[str, Any]) -> int:
             UPDATE anime_tracking SET
                 series_id = ?, title_cn = ?, title_jp = ?,
                 sub_group = ?, resolution = ?, total_episodes = ?,
-                status = ?, updated_at = ?
+                status = ?, start_episode = ?, backfill_done = ?,
+                rss_url = ?, plex_key = ?, updated_at = ?
             WHERE id = ?
         """, (
             anime.get("series_id"),
@@ -165,6 +204,10 @@ def upsert_tracking(anime: Dict[str, Any]) -> int:
             anime.get("resolution", "1080p"),
             anime.get("total_episodes"),
             anime.get("status", "ongoing"),
+            anime.get("start_episode", 1),
+            1 if anime.get("backfill_done") else 0,
+            anime.get("rss_url"),
+            anime.get("plex_key"),
             now_iso(),
             anime_id,
         ))
@@ -173,8 +216,10 @@ def upsert_tracking(anime: Dict[str, Any]) -> int:
         cursor.execute("""
             INSERT INTO anime_tracking
                 (bangumi_id, series_id, title_cn, title_jp, season,
-                 season_number, sub_group, resolution, total_episodes, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 season_number, sub_group, resolution, total_episodes, status,
+                 start_episode, backfill_done, rss_url, plex_key,
+                 created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             anime.get("bangumi_id"),
             anime.get("series_id"),
@@ -186,6 +231,10 @@ def upsert_tracking(anime: Dict[str, Any]) -> int:
             anime.get("resolution", "1080p"),
             anime.get("total_episodes"),
             anime.get("status", "ongoing"),
+            anime.get("start_episode", 1),
+            1 if anime.get("backfill_done") else 0,
+            anime.get("rss_url"),
+            anime.get("plex_key"),
             now_iso(),
             now_iso(),
         ))
@@ -482,3 +531,174 @@ def mark_fallback_notified(log_ids: List[int]):
     )
     conn.commit()
     conn.close()
+
+
+# ============================================================
+# 季中部署 / 补档
+# ============================================================
+
+def update_tracking_backfill(anime_id: int, start_episode: int = None,
+                             backfill_done: bool = None, rss_url: str = None,
+                             plex_key: str = None):
+    """更新追番记录的补档配置"""
+    fields, values = [], []
+    if start_episode is not None:
+        fields.append("start_episode = ?")
+        values.append(int(start_episode))
+    if backfill_done is not None:
+        fields.append("backfill_done = ?")
+        values.append(1 if backfill_done else 0)
+    if rss_url is not None:
+        fields.append("rss_url = ?")
+        values.append(rss_url)
+    if plex_key is not None:
+        fields.append("plex_key = ?")
+        values.append(plex_key)
+    if not fields:
+        return
+    fields.append("updated_at = ?")
+    values.append(now_iso())
+    values.append(anime_id)
+    conn = get_connection()
+    conn.execute(f"UPDATE anime_tracking SET {', '.join(fields)} WHERE id = ?", values)
+    conn.commit()
+    conn.close()
+
+
+def get_backfill_pending() -> List[Dict]:
+    """获取补档中的追番（status=ongoing 且 backfill_done=0）"""
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT * FROM anime_tracking WHERE status = 'ongoing' AND backfill_done = 0 "
+        "ORDER BY title_cn"
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def mark_backfill_done(anime_id: int):
+    """标记补档完成"""
+    update_tracking_backfill(anime_id, backfill_done=True)
+
+
+# ============================================================
+# settings — Web 设置
+# ============================================================
+
+def get_setting(key: str, default=None):
+    """读取 Web 设置（字符串值）"""
+    conn = get_connection()
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    conn.close()
+    return row["value"] if row else default
+
+
+def set_setting(key: str, value: str):
+    """写入 / 更新 Web 设置"""
+    conn = get_connection()
+    conn.execute("""
+        INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    """, (key, str(value), now_iso()))
+    conn.commit()
+    conn.close()
+
+
+def get_all_settings() -> Dict[str, str]:
+    """读取全部 Web 设置"""
+    conn = get_connection()
+    rows = conn.execute("SELECT key, value FROM settings").fetchall()
+    conn.close()
+    return {r["key"]: r["value"] for r in rows}
+
+
+def save_web_settings(values: Dict[str, Any]):
+    """批量保存 Web 设置（非字符串值自动 JSON 序列化）"""
+    for key, value in values.items():
+        if isinstance(value, (dict, list, bool, int, float)) or value is None:
+            value = json.dumps(value, ensure_ascii=False)
+        set_setting(key, value)
+
+
+# ============================================================
+# 做种「忽略清理」白名单（存 settings，JSON 数组）
+# ============================================================
+
+def get_seed_ignore_list() -> List[str]:
+    raw = get_setting("seed_ignore_list", "[]")
+    try:
+        return [h.upper() for h in json.loads(raw)]
+    except Exception:
+        return []
+
+
+def set_seed_ignore_list(hashes: List[str]):
+    save_web_settings({"seed_ignore_list": [h.upper() for h in hashes]})
+
+
+def add_seed_ignore(info_hash: str) -> List[str]:
+    cur = get_seed_ignore_list()
+    h = info_hash.upper()
+    if h and h not in cur:
+        cur.append(h)
+        set_seed_ignore_list(cur)
+    return cur
+
+
+def remove_seed_ignore(info_hash: str) -> List[str]:
+    h = info_hash.upper()
+    cur = [x for x in get_seed_ignore_list() if x != h]
+    set_seed_ignore_list(cur)
+    return cur
+
+
+def is_seed_ignored(info_hash: str) -> bool:
+    return info_hash.upper() in get_seed_ignore_list()
+
+
+# ============================================================
+# diagnostic_log — 诊断记录（仅保留最近一次全量结果）
+# ============================================================
+
+def save_diagnostic_result(report: Dict[str, Any]):
+    """保存诊断结果：清空旧记录 → 逐条写入 diagnostic_log → 汇总存 settings"""
+    conn = get_connection()
+    conn.execute("DELETE FROM diagnostic_log")
+    for item in report.get("items", []):
+        conn.execute("""
+            INSERT INTO diagnostic_log
+                (category, item, status, duration_ms, error, detail, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (
+            item.get("category"),
+            item.get("item"),
+            item.get("status"),
+            item.get("duration_ms"),
+            item.get("error"),
+            item.get("detail") or item.get("advice"),
+            report.get("created_at"),
+        ))
+    conn.commit()
+    conn.close()
+    set_setting("diagnostic_summary", json.dumps(report.get("summary", {}), ensure_ascii=False))
+
+
+def get_last_diagnostic() -> Optional[Dict[str, Any]]:
+    """读取最近一次诊断结果"""
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT * FROM diagnostic_log ORDER BY id"
+    ).fetchall()
+    conn.close()
+    if not rows:
+        return None
+    summary_raw = get_setting("diagnostic_summary", "{}")
+    try:
+        summary = json.loads(summary_raw)
+    except Exception:
+        summary = {}
+    return {
+        "summary": summary,
+        "items": [dict(r) for r in rows],
+        "created_at": rows[-1]["created_at"],
+    }

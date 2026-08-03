@@ -1,0 +1,32 @@
+# 本地测试用 Compose（独立文件，不用于 NAS 生产部署）
+# 用法：docker compose -f docker-compose.test.yml up -d --build
+version: '3.8'
+
+services:
+  anime-tracker:
+    build: .
+    image: lain6717/anime_tracker:0.2
+    container_name: anime-tracker-test
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./config:/app/config:ro
+      - ./data:/app/data
+      - ./testdata/Temp:/volume1/Temp:rw
+      - ./testdata/Anime:/volume1/Video/已归档/Anime:rw
+    environment:
+      - TZ=Asia/Shanghai
+    env_file:
+      - .env
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - test-net
+
+networks:
+  test-net:
+    driver: bridge

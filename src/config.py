@@ -48,6 +48,11 @@ def _apply_env_overrides():
     if qb_password and "qbittorrent" in at and at["qbittorrent"]:
         at["qbittorrent"]["password"] = qb_password
 
+    # qBittorrent API Key（qB 5.x，Bearer 认证）
+    qb_api_key = os.getenv("QB_API_KEY")
+    if qb_api_key and "qbittorrent" in at and at["qbittorrent"]:
+        at["qbittorrent"]["api_key"] = qb_api_key
+
     # TMM API Key
     tmm_key = os.getenv("TMM_API_KEY")
     if tmm_key and "tmm" in at and at["tmm"]:
@@ -60,6 +65,29 @@ def _apply_env_overrides():
         if "server_chan" not in ns or ns["server_chan"] is None:
             ns["server_chan"] = {}
         ns["server_chan"]["sendkey"] = sc_sendkey
+
+    # Plex（规划模块）
+    plex_url = os.getenv("PLEX_URL")
+    plex_token = os.getenv("PLEX_TOKEN")
+    plex_library = os.getenv("PLEX_LIBRARY_NAME")
+    if plex_url or plex_token or plex_library:
+        if "plex" not in at or at["plex"] is None:
+            at["plex"] = {}
+        if plex_url:
+            at["plex"]["url"] = plex_url
+        if plex_token:
+            at["plex"]["token"] = plex_token
+        if plex_library:
+            at["plex"]["library_name"] = plex_library
+
+    # Bangumi API Key / 地址
+    bgm_key = os.getenv("BANGUMI_API_KEY")
+    bgm_base = os.getenv("BANGUMI_API")
+    if (bgm_key or bgm_base) and "bangumi" in at and at["bangumi"]:
+        if bgm_key:
+            at["bangumi"]["api_key"] = bgm_key
+        if bgm_base:
+            at["bangumi"]["api_base"] = bgm_base
 
 
 def get_config() -> Dict[str, Any]:
@@ -74,14 +102,31 @@ def get_tracker_config() -> Dict[str, Any]:
     return get_config().get("anime_tracker", {})
 
 
-# 便捷属性访问
-@property
-def resolution() -> str:
-    return get_tracker_config().get("resolution", "1080p")
+def get_resolution() -> str:
+    """分辨率偏好（Web 设置可覆盖 yaml）"""
+    base = get_tracker_config().get("resolution", "1080p")
+    try:
+        import db
+        val = db.get_setting("resolution")
+        if val:
+            return val
+    except Exception:
+        pass
+    return base
 
 
 def get_sub_groups() -> list:
-    return get_tracker_config().get("sub_group_priority", [])
+    base = get_tracker_config().get("sub_group_priority", [])
+    try:
+        import db, json
+        val = db.get_setting("sub_group_priority")
+        if val:
+            parsed = json.loads(val)
+            if isinstance(parsed, list):
+                return parsed
+    except Exception:
+        pass
+    return base
 
 
 def get_qb_config() -> Dict[str, Any]:
@@ -101,6 +146,17 @@ def get_directories() -> Dict[str, str]:
         raw["temp"] = env_temp
     if env_anime:
         raw["anime"] = env_anime
+    # Web 设置（DB）覆盖 yaml / 环境变量
+    try:
+        import db
+        db_temp = db.get_setting("download.temp")
+        db_anime = db.get_setting("download.anime")
+        if db_temp:
+            raw["temp"] = db_temp
+        if db_anime:
+            raw["anime"] = db_anime
+    except Exception:
+        pass
     return raw
 
 
@@ -123,6 +179,16 @@ def get_seeding_config() -> Dict[str, Any]:
     env_ratio = os.getenv("SEEDING_MIN_RATIO")
     if env_ratio:
         raw["min_ratio"] = float(env_ratio)
+    try:
+        import db
+        db_ratio = db.get_setting("seeding.min_ratio")
+        db_hours = db.get_setting("seeding.min_hours")
+        if db_ratio:
+            raw["min_ratio"] = float(db_ratio)
+        if db_hours:
+            raw["min_seeding_time_hours"] = float(db_hours)
+    except Exception:
+        pass
     return raw
 
 
@@ -132,6 +198,54 @@ def get_schedule_config() -> Dict[str, Any]:
 
 def get_bangumi_config() -> Dict[str, Any]:
     return get_tracker_config().get("bangumi", {})
+
+
+def get_plex_config() -> Dict[str, Any]:
+    """Plex 连接配置（yaml / 环境变量 + Web 设置覆盖）"""
+    raw = dict(get_tracker_config().get("plex", {}) or {})
+    try:
+        import db
+        url = db.get_setting("plex.url")
+        token = db.get_setting("plex.token")
+        library = db.get_setting("plex.library_name")
+        if url:
+            raw["url"] = url
+        if token:
+            raw["token"] = token
+        if library:
+            raw["library_name"] = library
+    except Exception:
+        pass
+    return raw
+
+
+def get_rss_config() -> Dict[str, Any]:
+    """RSS 配置（默认模板 + Web 设置覆盖）"""
+    raw = dict(get_tracker_config().get("rss", {}) or {})
+    raw.setdefault("default_template",
+                   "https://dmhy.org/topics/rss/rss.xml?keyword={keyword}&sort_id=2&team_id={team_id}&order=date-desc")
+    try:
+        import db
+        template = db.get_setting("rss.default_template")
+        if template:
+            raw["default_template"] = template
+    except Exception:
+        pass
+    return raw
+
+
+def get_disk_config() -> Dict[str, Any]:
+    """磁盘空间检测配置"""
+    raw = dict(get_tracker_config().get("disk", {}) or {})
+    raw.setdefault("min_free_space_gb", 20)
+    try:
+        import db
+        val = db.get_setting("disk.min_free_space_gb")
+        if val:
+            raw["min_free_space_gb"] = float(val)
+    except Exception:
+        pass
+    return raw
 
 
 def get_notification_config() -> Dict[str, Any]:

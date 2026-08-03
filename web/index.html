@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard — Anime Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav>
+    <a href="index.html" class="active">Dashboard</a>
+    <a href="season.html">选番</a>
+    <a href="tracking.html">追番 / 缺集</a>
+    <a href="search.html">手动搜索</a>
+    <a href="seed.html">做种</a>
+    <a href="settings.html">设置</a>
+    <a href="diagnostic.html">诊断</a>
+  </nav>
+  <main>
+    <h1>Dashboard</h1>
+    <div class="cards" id="stats"></div>
+    <h2>服务状态</h2>
+    <div class="panel" id="services"></div>
+    <h2>最近下载</h2>
+    <table>
+      <thead><tr><th>番剧</th><th>集数</th><th>状态</th><th>刮削</th><th>时间</th></tr></thead>
+      <tbody id="recent"></tbody>
+    </table>
+  </main>
+  <script>
+    async function j(url, opt) {
+      const r = await fetch(url, opt);
+      if (!r.ok) throw new Error((await r.text()) || r.status);
+      return r.json();
+    }
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    async function load() {
+      try {
+        const health = await j("/api/health");
+        const daily = await j("/api/status/daily");
+        const s = daily.stats || {};
+        document.getElementById("stats").innerHTML = [
+          ["今日下载", s.today_downloaded ?? 0],
+          ["今日刮削", s.today_scraped ?? 0],
+          ["做种中", s.seeding ?? 0],
+          ["追番中", s.tracking_count ?? 0],
+        ].map(([label, num]) => `<div class="card"><div class="num">${num}</div><div class="label">${label}</div></div>`).join("");
+        document.getElementById("services").innerHTML = Object.entries(health.services || {})
+          .map(([k, v]) => `<div style="display:inline-block;margin-right:18px;"><span class="muted">${k}</span> <span class="status-${v.startsWith("ok") ? "ok" : v.startsWith("error") ? "failed" : "warning"}">${esc(v)}</span></div>`)
+          .join("");
+        document.getElementById("recent").innerHTML = (daily.recent_downloads || [])
+          .map(d => `<tr>
+            <td>${esc(d.title_cn)}</td><td>EP${esc(d.episode)}</td>
+            <td>${esc(d.status)}</td>
+            <td>${d.scraped ? "✅" : "⏳"}</td>
+            <td class="muted">${esc(d.downloaded_at || "")}</td></tr>`).join("")
+          || `<tr><td colspan="5" class="muted">暂无记录</td></tr>`;
+      } catch (e) {
+        document.getElementById("services").innerHTML = `<span class="status-failed">加载失败: ${esc(e.message)}</span>`;
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

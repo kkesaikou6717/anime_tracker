@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>手动搜索 — Anime Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav>
+    <a href="index.html">Dashboard</a>
+    <a href="season.html">选番</a>
+    <a href="tracking.html">追番 / 缺集</a>
+    <a href="search.html" class="active">手动搜索</a>
+    <a href="seed.html">做种</a>
+    <a href="settings.html">设置</a>
+    <a href="diagnostic.html">诊断</a>
+  </nav>
+  <main>
+    <h1>手动搜索 / 下载</h1>
+    <div class="panel">
+      <div class="form-row">
+        <div style="flex:2"><label>关键词</label><input id="keyword" placeholder="番剧名"></div>
+        <div><label>字幕组</label><input id="group" value="LoliHouse"></div>
+        <div><label>分辨率</label><input id="res" value="1080p"></div>
+        <button onclick="search()">搜索</button>
+      </div>
+      <div class="form-row">
+        <div><label>anime_id（追番列表里的 ID）</label><input id="animeId" type="number" placeholder="可选"></div>
+        <div><label>集数</label><input id="ep" type="number" placeholder="必填"></div>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>标题</th><th>字幕组</th><th>大小</th><th>时间</th><th></th></tr></thead>
+      <tbody id="results"></tbody>
+    </table>
+  </main>
+  <script>
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    async function j(url, opt) {
+      const r = await fetch(url, opt);
+      if (!r.ok) throw new Error((await r.text()) || r.status);
+      return r.json();
+    }
+    async function search() {
+      const data = await j("/api/search", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          keyword: document.getElementById("keyword").value,
+          sub_group: document.getElementById("group").value,
+          resolution: document.getElementById("res").value,
+        }),
+      });
+      document.getElementById("results").innerHTML = (data.results || []).map(r =>
+        `<tr><td>${esc(r.title)}</td><td>${esc(r.sub_group)}</td><td>${esc(r.size)}</td><td>${esc(r.date)}</td>
+         <td><button onclick="download('${esc(r.magnet || r.torrent_url)}')">下载</button></td></tr>`).join("")
+        || `<tr><td colspan="5" class="muted">无结果</td></tr>`;
+    }
+    async function download(magnet) {
+      const animeId = parseInt(document.getElementById("animeId").value, 10);
+      const ep = parseInt(document.getElementById("ep").value, 10);
+      if (!magnet) { alert("该结果无磁力链接"); return; }
+      if (!animeId || !ep) { alert("请填写 anime_id 与集数"); return; }
+      try {
+        await j("/api/download", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ magnet, anime_id: animeId, episode: ep, sub_group: document.getElementById("group").value }),
+        });
+        alert("已加入下载");
+      } catch (e) { alert("下载失败: " + e.message); }
+    }
+  </script>
+</body>
+</html>

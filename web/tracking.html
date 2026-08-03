@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>追番 / 缺集 — Anime Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav>
+    <a href="index.html">Dashboard</a>
+    <a href="season.html">选番</a>
+    <a href="tracking.html" class="active">追番 / 缺集</a>
+    <a href="search.html">手动搜索</a>
+    <a href="seed.html">做种</a>
+    <a href="settings.html">设置</a>
+    <a href="diagnostic.html">诊断</a>
+  </nav>
+  <main>
+    <h1>追番列表</h1>
+    <table>
+      <thead><tr><th>标题</th><th>季度</th><th>状态</th><th>进度</th><th>补档</th><th>操作</th></tr></thead>
+      <tbody id="list"></tbody>
+    </table>
+    <h2>缺集确认（Plex 同步）</h2>
+    <div class="form-row">
+      <button onclick="syncPlex()">同步 Plex 媒体库</button>
+      <span id="syncMsg" class="muted"></span>
+    </div>
+    <div class="panel" id="missingBox"><span class="muted">尚未同步。点击上方按钮生成缺集清单（须人工确认后才会补档）。</span></div>
+  </main>
+  <script>
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    async function j(url, opt) {
+      const r = await fetch(url, opt);
+      if (!r.ok) throw new Error((await r.text()) || r.status);
+      return r.json();
+    }
+    async function load() {
+      const data = await j("/api/tracking/list");
+      document.getElementById("list").innerHTML = (data.tracking || []).map(t => {
+        const total = t.total_episodes || "?";
+        const backfill = t.backfill_done ? "✅ 已完成" : (t.start_episode > 1 ? `⏳ EP${t.start_episode} 起` : "-");
+        const restoreBtn = t.status === "archived"
+          ? `<button class="secondary" onclick="restore(${t.id})">回退</button>` : "";
+        return `<tr>
+          <td>${esc(t.title_cn)}</td><td>${esc(t.season)}</td>
+          <td>${esc(t.status)}</td>
+          <td>${t.downloaded_count ?? 0} / ${total}</td>
+          <td>${backfill}</td>
+          <td>
+            <button class="secondary" onclick="backfill(${t.id}, '${esc(t.title_cn)}')">补档</button>
+            ${restoreBtn}
+          </td></tr>`;
+      }).join("") || `<tr><td colspan="6" class="muted">暂无追番</td></tr>`;
+    }
+    async function backfill(id, title) {
+      const start = prompt(`为「${title}」设置补档起点集数（1 = 全量补齐）`, "1");
+      if (start === null) return;
+      const s = parseInt(start, 10);
+      if (isNaN(s) || s < 1) { alert("集数不合法"); return; }
+      const r = await j(`/api/tracking/${id}/backfill`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ start_episode: s }),
+      });
+      alert(`已设置补档：EP${r.start_episode} 起，目标 ${r.targets_total} 集`);
+      load();
+    }
+    async function restore(id) {
+      await j(`/api/tracking/${id}/restore`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      load();
+    }
+    async function syncPlex() {
+      const msg = document.getElementById("syncMsg");
+      msg.textContent = "同步中...";
+      try {
+        const r = await j("/api/plex/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        msg.textContent = r.ok ? `匹配 ${r.tracking_matched} 部，缺集 ${r.missing_count} 条` : `失败: ${r.error}`;
+        const box = document.getElementById("missingBox");
+        if (!r.ok) { box.innerHTML = `<span class="status-failed">${esc(r.error)}</span>`; return; }
+        let html = `<div class="muted">未匹配（标题对不上）：${(r.unmatched || []).map(u => esc(u.title_cn)).join("、") || "无"}</div>`;
+        const missing = r.missing || [];
+        if (missing.length) {
+          html += "<table style='margin-top:10px'><thead><tr><th>番剧</th><th>缺失集</th><th>确认补档</th></tr></thead><tbody>";
+          const byAnime = {};
+          missing.forEach(m => { (byAnime[m.anime_id] = byAnime[m.anime_id] || []).push(m.episode); });
+          Object.entries(byAnime).forEach(([id, eps]) => {
+            html += `<tr><td>${esc(missing.find(m => String(m.anime_id) === id).title_cn)}</td>
+              <td>${eps.join(", ")}</td>
+              <td><button class="secondary" onclick="confirmBackfill(${id})">确认补档</button></td></tr>`;
+          });
+          html += "</tbody></table>";
+        } else {
+          html += "<div class='status-ok'>无缺失剧集 🎉</div>";
+        }
+        box.innerHTML = html;
+      } catch (e) { msg.textContent = "同步失败: " + e.message; }
+    }
+    async function confirmBackfill(id) {
+      await j(`/api/tracking/${id}/backfill`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ full: true }),
+      });
+      alert("已加入补档队列，每小时搜索会自动补齐");
+      load();
+    }
+    load();
+  </script>
+</body>
+</html>

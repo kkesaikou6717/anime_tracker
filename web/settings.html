@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设置 — Anime Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav>
+    <a href="index.html">Dashboard</a>
+    <a href="season.html">选番</a>
+    <a href="tracking.html">追番 / 缺集</a>
+    <a href="search.html">手动搜索</a>
+    <a href="seed.html">做种</a>
+    <a href="settings.html" class="active">设置</a>
+    <a href="diagnostic.html">诊断</a>
+  </nav>
+  <main>
+    <h1>设置（保存前自动测试连接）</h1>
+    <div class="grid2">
+      <div class="panel">
+        <h2>下载路径</h2>
+        <div class="form-row"><div style="flex:1"><label>临时下载（qB 保存）</label><input id="dlTemp"></div></div>
+        <div class="form-row"><div style="flex:1"><label>最终存储（Anime）</label><input id="dlAnime"></div></div>
+      </div>
+      <div class="panel">
+        <h2>Plex（可选）</h2>
+        <div class="form-row"><div style="flex:1"><label>地址</label><input id="plexUrl" placeholder="http://host:32400"></div></div>
+        <div class="form-row"><div style="flex:1"><label>Token（留空表示不修改）</label><input id="plexToken" type="password"></div></div>
+        <div class="form-row"><div style="flex:1"><label>媒体库名</label><input id="plexLib"></div></div>
+      </div>
+      <div class="panel">
+        <h2>RSS</h2>
+        <div class="form-row"><div style="flex:1"><label>默认模板（{keyword}/{team_id}/{sort_id} 占位）</label><textarea id="rssTpl" rows="2"></textarea></div></div>
+      </div>
+      <div class="panel">
+        <h2>做种 / 磁盘</h2>
+        <div class="form-row"><div><label>最小比率</label><input id="ratio" type="number" step="0.1"></div>
+        <div><label>最小时长(h)</label><input id="hours" type="number"></div>
+        <div><label>磁盘阈值(GB)</label><input id="diskGb" type="number"></div></div>
+      </div>
+      <div class="panel">
+        <h2>字幕组优先级 / 分辨率</h2>
+        <div class="form-row"><div style="flex:1"><label>优先级（每行一个）</label><textarea id="groups" rows="4"></textarea></div></div>
+        <div class="form-row"><div><label>分辨率</label><input id="resolution"></div></div>
+      </div>
+      <div class="panel">
+        <h2>通知 / 触发</h2>
+        <div class="form-row">
+          <button class="secondary" onclick="act('/api/notify/test')">测试通知</button>
+          <button class="secondary" onclick="act('/api/scan/trigger')">触发扫描</button>
+          <button class="secondary" onclick="act('/api/search/trigger')">立即搜索</button>
+          <button class="secondary" onclick="act('/api/report/trigger')">立即日报</button>
+          <button class="secondary" onclick="act('/api/retry/unscraped')">重试未刮削</button>
+        </div>
+      </div>
+    </div>
+    <button onclick="save()">保存设置</button>
+    <span id="msg" class="muted"></span>
+  </main>
+  <script>
+    async function j(url, opt) {
+      const r = await fetch(url, opt);
+      if (!r.ok) throw new Error((await r.text()) || r.status);
+      return r.json();
+    }
+    async function load() {
+      const c = await j("/api/config");
+      document.getElementById("dlTemp").value = c.download.temp || "";
+      document.getElementById("dlAnime").value = c.download.anime || "";
+      document.getElementById("plexUrl").value = c.plex.url || "";
+      document.getElementById("plexLib").value = c.plex.library_name || "Anime";
+      document.getElementById("rssTpl").value = c.rss.default_template || "";
+      document.getElementById("ratio").value = c.seeding.min_ratio;
+      document.getElementById("hours").value = c.seeding.min_hours;
+      document.getElementById("diskGb").value = c.disk.min_free_space_gb;
+      document.getElementById("groups").value = (c.sub_group_priority || []).join("\n");
+      document.getElementById("resolution").value = c.resolution || "1080p";
+      const plexCfg = document.getElementById("plexUrl").value ? "" : "（未配置）";
+      document.querySelector("h2:nth-of-type(2)").textContent = "Plex（可选）" + plexCfg;
+    }
+    async function save() {
+      const body = {
+        download: { temp: document.getElementById("dlTemp").value, anime: document.getElementById("dlAnime").value },
+        plex: {
+          url: document.getElementById("plexUrl").value,
+          token: document.getElementById("plexToken").value || undefined,
+          library_name: document.getElementById("plexLib").value,
+        },
+        rss: { default_template: document.getElementById("rssTpl").value },
+        seeding: {
+          min_ratio: parseFloat(document.getElementById("ratio").value),
+          min_hours: parseFloat(document.getElementById("hours").value),
+        },
+        disk: { min_free_space_gb: parseFloat(document.getElementById("diskGb").value) },
+        sub_group_priority: document.getElementById("groups").value.split("\n").map(s => s.trim()).filter(Boolean),
+        resolution: document.getElementById("resolution").value,
+      };
+      try {
+        const r = await j("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        document.getElementById("msg").textContent = "已保存，测试结果: " + JSON.stringify(r.tested);
+        document.getElementById("plexToken").value = "";
+      } catch (e) { alert("保存失败: " + e.message); }
+    }
+    async function act(url) {
+      try {
+        const r = await j(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        alert(JSON.stringify(r));
+      } catch (e) { alert("失败: " + e.message); }
+    }
+    load();
+  </script>
+</body>
+</html>

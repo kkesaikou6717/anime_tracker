@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>做种 — Anime Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav>
+    <a href="index.html">Dashboard</a>
+    <a href="season.html">选番</a>
+    <a href="tracking.html">追番 / 缺集</a>
+    <a href="search.html">手动搜索</a>
+    <a href="seed.html" class="active">做种</a>
+    <a href="settings.html">设置</a>
+    <a href="diagnostic.html">诊断</a>
+  </nav>
+  <main>
+    <h1>做种监控</h1>
+    <div class="cards" id="summary"></div>
+    <h2>做种中</h2>
+    <table>
+      <thead><tr><th>名称</th><th>比率</th><th>时长(h)</th><th>大小</th><th>状态</th></tr></thead>
+      <tbody id="seeding"></tbody>
+    </table>
+    <h2>达标可清理（默认 24h / 2.0）</h2>
+    <table>
+      <thead><tr><th>番剧</th><th>集数</th><th>比率</th><th>时长(h)</th><th>操作</th></tr></thead>
+      <tbody id="cleanable"></tbody>
+    </table>
+    <h2>忽略清理白名单</h2>
+    <div class="panel" id="ignore"></div>
+  </main>
+  <script>
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    async function j(url, opt) {
+      const r = await fetch(url, opt);
+      if (!r.ok) throw new Error((await r.text()) || r.status);
+      return r.json();
+    }
+    async function load() {
+      const data = await j("/api/status/seed");
+      document.getElementById("summary").innerHTML =
+        `<div class="card"><div class="num">${data.total_seeding ?? 0}</div><div class="label">做种中</div></div>` +
+        `<div class="card"><div class="num">${data.cleanable_count ?? 0}</div><div class="label">达标待清理</div></div>`;
+      document.getElementById("seeding").innerHTML = (data.seeding || []).map(t =>
+        `<tr><td>${esc(t.name)}</td><td>${Number(t.ratio).toFixed(2)}</td><td>${Number(t.seeding_hours).toFixed(1)}</td>
+         <td>${esc(t.size || 0)}</td><td>${esc(t.state)}</td></tr>`).join("")
+        || `<tr><td colspan="5" class="muted">暂无做种任务</td></tr>`;
+      document.getElementById("cleanable").innerHTML = (data.cleanable || []).map(c =>
+        `<tr><td>${esc(c.title)}</td><td>EP${esc(c.episode)}</td><td>${Number(c.ratio).toFixed(2)}</td>
+         <td>${Number(c.hours).toFixed(1)}</td>
+         <td><button class="secondary" onclick="ignore('${esc(c.hash || "")}')">加入白名单</button></td></tr>`).join("")
+        || `<tr><td colspan="5" class="muted">无达标任务</td></tr>`;
+      const cfg = await j("/api/config");
+      const list = cfg.seeding.ignore_list || [];
+      document.getElementById("ignore").innerHTML = list.length
+        ? list.map(h => `<span class="pill skip" style="margin-right:8px">${esc(h)} <a href="#" onclick="unignore('${esc(h)}');return false;">✕</a></span>`).join("")
+        : `<span class="muted">白名单为空</span>`;
+    }
+    async function ignore(hash) {
+      if (!hash) { alert("缺少 hash（可手动在设置页维护）"); return; }
+      await j("/api/seed/ignore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "add", hash }) });
+      load();
+    }
+    async function unignore(hash) {
+      await j("/api/seed/ignore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "remove", hash }) });
+      load();
+    }
+    load();
+  </script>
+</body>
+</html>

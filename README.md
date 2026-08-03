@@ -1,6 +1,6 @@
 # Anime Tracker — Python 后端服务
 
-> 自动化追番系统 | v0.1 | Raana (Dev)
+> 自动化追番系统 | v0.2 | Raana (Dev)
 
 ## 项目结构
 
@@ -14,6 +14,8 @@ anime-tracker/
 ├── config/
 │   ├── config.yaml             # 主配置（由 config.yaml.example 复制）
 │   └── logging.yaml            # 日志配置
+├── scripts/
+│   └── api_check.py            # API 可用性检测工具
 └── src/
     ├── main.py                 # 入口
     ├── api_server.py           # REST API (FastAPI, 14 个接口)
@@ -56,6 +58,29 @@ docker compose up -d
 curl http://localhost:8765/api/health
 ```
 
+## API 可用性检测
+
+部署后可用内置工具一键检测内部 REST API 与外部集成 API（qB / Plex / Bangumi / 动漫花园 / TMM / Server酱）：
+
+```bash
+python scripts/api_check.py                    # 全量检测
+python scripts/api_check.py --category external # 只测外部集成
+python scripts/api_check.py --json             # JSON 输出
+python scripts/api_check.py --send-notify      # 额外发送一条真实 Server酱 测试通知
+```
+
+工具为只读检测（不触发下载 / 清理），配置从环境变量或 `.env` 读取：
+
+| 变量 | 说明 | 默认 |
+|------|------|------|
+| `QB_API_KEY` | qB 5.x API Key（推荐，与 QB_PASSWORD 二选一） | 无 |
+| `PLEX_URL` / `PLEX_TOKEN` | Plex 地址与 Token（可选） | localhost:32400 / 无 |
+| `BANGUMI_API_KEY` | Bangumi Access Token（可选） | 无 |
+| `TMM_URL` / `TMM_API_KEY` | TMM 地址与 Key | localhost:7878 / 无 |
+| `SERVERCHAN_SENDKEY` | Server酱 SendKey | 无 |
+
+退出码：0 = 无失败项；1 = 存在失败项。Bangumi 检测默认使用 `https://api.bgm.tv`，若失败请确认代理规则已放行 `bgm.tv` 域名。
+
 ## API 接口
 
 | 方法 | 路径 | 说明 |
@@ -74,6 +99,19 @@ curl http://localhost:8765/api/health
 | POST | `/api/search/trigger` | 手动触发搜索 |
 | POST | `/api/report/trigger` | 手动触发日报 |
 | POST | `/api/retry/unscraped` | 重试未刮削文件 |
+| POST | `/api/diagnostic/run` | 执行系统诊断（network / filesystem / database / api / config） |
+| GET | `/api/diagnostic/result` | 最近一次诊断结果 |
+| GET | `/api/config` | 读取 Web 设置（脱敏） |
+| POST | `/api/config` | 保存 Web 设置（保存前自动测试连接） |
+| GET | `/api/plex/libraries` | 列出 Plex 媒体库 |
+| POST | `/api/plex/sync` | 手动触发 Plex 媒体库同步（生成缺集清单） |
+| POST | `/api/tracking/{id}/backfill` | 设置 / 触发补档（季中部署） |
+| POST | `/api/tracking/{id}/restore` | 归档状态回退（archived → ongoing） |
+| POST | `/api/seed/ignore` | 维护做种「忽略清理」白名单 |
+
+## Web 页面
+
+访问 `http://<host>:8765/` 打开内置 Web 界面：Dashboard / 选番（支持季中部署）/ 追番与缺集确认 / 手动搜索 / 做种监控 / 设置 / 系统诊断。
 
 ## 环境变量
 

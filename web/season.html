@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>选番 — Anime Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav>
+    <a href="index.html">Dashboard</a>
+    <a href="season.html" class="active">选番</a>
+    <a href="tracking.html">追番 / 缺集</a>
+    <a href="search.html">手动搜索</a>
+    <a href="seed.html">做种</a>
+    <a href="settings.html">设置</a>
+    <a href="diagnostic.html">诊断</a>
+  </nav>
+  <main>
+    <h1>选番（支持季中部署）</h1>
+    <div class="form-row">
+      <div><label>季度</label><input id="season" placeholder="如 2026-07"></div>
+      <div><label>默认字幕组</label><input id="defaultGroup" value="LoliHouse"></div>
+      <button onclick="loadSeason()">加载</button>
+      <button class="secondary" onclick="save()">保存选中</button>
+      <span id="saveMsg" class="muted"></span>
+    </div>
+    <div class="panel">
+      <div class="muted">季中部署说明：勾选番剧后，可在“补档起点”填写起始集（如 8 月部署 7 月番，起点填 1 即全量补齐，填 5 则从第 5 集开始追）。</div>
+    </div>
+    <table>
+      <thead><tr><th></th><th>标题</th><th>评分</th><th>周几</th><th>集数</th><th>字幕组</th><th>补档起点</th></tr></thead>
+      <tbody id="list"></tbody>
+    </table>
+  </main>
+  <script>
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    async function j(url, opt) {
+      const r = await fetch(url, opt);
+      if (!r.ok) throw new Error((await r.text()) || r.status);
+      return r.json();
+    }
+    let cache = [];
+    async function loadSeason() {
+      const q = document.getElementById("season").value ? `?season=${document.getElementById("season").value}` : "";
+      try {
+        const data = await j(`/api/season/current${q}`);
+        document.getElementById("season").value = data.season;
+        cache = data.animes || [];
+        const group = document.getElementById("defaultGroup").value;
+        document.getElementById("list").innerHTML = cache.map(a =>
+          `<tr>
+            <td><input type="checkbox" class="pick" data-id="${a.bangumi_id}" data-title="${esc(a.title_cn)}"></td>
+            <td>${esc(a.title_cn || a.title_jp)} <span class="muted">${esc(a.title_jp || "")}</span></td>
+            <td>${a.rating || "-"}</td>
+            <td>${a.air_weekday ?? "-"}</td>
+            <td>${a.total_episodes || a.eps || "?"}</td>
+            <td><input class="grp" value="${esc(group)}" style="width:110px"></td>
+            <td><input class="start" type="number" min="1" value="1" style="width:70px"></td>
+          </tr>`).join("");
+      } catch (e) { alert("加载失败: " + e.message); }
+    }
+    async function save() {
+      const season = document.getElementById("season").value;
+      const animes = [];
+      document.querySelectorAll("tr").forEach(tr => {
+        const cb = tr.querySelector(".pick");
+        if (!cb || !cb.checked) return;
+        const id = cb.dataset.id;
+        const a = cache.find(x => String(x.bangumi_id) === id);
+        if (!a) return;
+        animes.push({
+          bangumi_id: a.bangumi_id, series_id: a.series_id || 0,
+          title_cn: a.title_cn, title_jp: a.title_jp,
+          sub_group: tr.querySelector(".grp").value,
+          start_episode: parseInt(tr.querySelector(".start").value || "1", 10),
+        });
+      });
+      if (!animes.length) { alert("请先勾选番剧"); return; }
+      try {
+        const r = await j("/api/tracking/save", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ season, animes }),
+        });
+        document.getElementById("saveMsg").textContent =
+          `已保存 ${r.saved} 部，失败 ${r.errors} 部` + (r.error_details ? JSON.stringify(r.error_details) : "");
+      } catch (e) { alert("保存失败: " + e.message); }
+    }
+    loadSeason();
+  </script>
+</body>
+</html>

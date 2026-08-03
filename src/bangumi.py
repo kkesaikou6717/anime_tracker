@@ -19,16 +19,17 @@ logger = logging.getLogger(__name__)
 class BangumiAPI:
     """Bangumi API 客户端"""
 
-    BASE_URL = "https://api.bangumi.tv"
+    BASE_URL = "https://api.bgm.tv"
 
     def __init__(self):
         cfg = config.get_bangumi_config()
         self.base_url = cfg.get("api_base", self.BASE_URL)
-        self.user_agent = cfg.get("user_agent", "AnimeTracker/0.1")
+        self.user_agent = cfg.get("user_agent", "AnimeTracker/0.2")
         self.client = httpx.Client(
             base_url=self.base_url,
             headers={"User-Agent": self.user_agent},
             timeout=30.0,
+            follow_redirects=True,
         )
 
     def close(self):
