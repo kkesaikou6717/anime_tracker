@@ -66,3 +66,6 @@ htmlcov/
 # 部署包
 *.tar.gz
 *.tar.gz.b64
+
+# 系统设计文档（仅本地编写，不上传）
+System Design/
