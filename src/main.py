@@ -53,7 +53,7 @@ def main():
     logger = logging.getLogger(__name__)
 
     logger.info("=" * 60)
-    logger.info("🎸 Anime Tracker v1.0.0 启动中...")
+    logger.info("🎸 Anime Tracker v0.1 启动中...")
     logger.info("=" * 60)
 
     # 2. 配置

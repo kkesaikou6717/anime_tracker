@@ -24,7 +24,7 @@ class BangumiAPI:
     def __init__(self):
         cfg = config.get_bangumi_config()
         self.base_url = cfg.get("api_base", self.BASE_URL)
-        self.user_agent = cfg.get("user_agent", "AnimeTracker/1.0")
+        self.user_agent = cfg.get("user_agent", "AnimeTracker/0.1")
         self.client = httpx.Client(
             base_url=self.base_url,
             headers={"User-Agent": self.user_agent},

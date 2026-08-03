@@ -51,4 +51,4 @@ anime_tracker:
   # Bangumi API
   bangumi:
     api_base: "https://api.bangumi.tv"
-    user_agent: "AnimeTracker/1.0 (https://github.com/anime-tracker)"
+    user_agent: "AnimeTracker/0.1 (https://github.com/kkesaikou6717/anime_tracker)"

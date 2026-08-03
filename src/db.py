@@ -12,6 +12,8 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
 
+import config
+
 logger = logging.getLogger(__name__)
 
 # 东八区时区
@@ -353,14 +355,18 @@ def get_pending_scrape() -> List[Dict]:
 
 def get_seeding_cleanable() -> List[Dict]:
     """获取做种达标待清理条目"""
+    seeding_cfg = config.get_seeding_config()
+    min_ratio = seeding_cfg.get("min_ratio", 2.0)
+    min_hours = seeding_cfg.get("min_seeding_time_hours", 24)
+
     conn = get_connection()
     rows = conn.execute("""
         SELECT * FROM download_history
         WHERE seed_cleaned = 0
           AND status = 'completed'
-          AND seeding_ratio >= 2.0
-          AND seeding_hours >= 72
-    """).fetchall()
+          AND seeding_ratio >= ?
+          AND seeding_hours >= ?
+    """, (min_ratio, min_hours)).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 

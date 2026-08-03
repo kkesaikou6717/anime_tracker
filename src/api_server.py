@@ -1,6 +1,6 @@
 """
 REST API 服务 — FastAPI
-提供 10 个接口供 OpenClaw Skill 调用
+提供 14 个接口供 OpenClaw Skill 调用
 
 接口列表：
   GET  /api/health            — 健康检查
@@ -13,6 +13,10 @@ REST API 服务 — FastAPI
   GET  /api/status/seed       — 获取做种状态
   POST /api/archive/trigger   — 触发季度归档
   POST /api/notify/test       — 测试 Server酱 通知
+  POST /api/scan/trigger      — 触发已有动漫扫描
+  POST /api/search/trigger    — 手动触发搜索
+  POST /api/report/trigger    — 手动触发日报
+  POST /api/retry/unscraped   — 重试未刮削文件
 """
 
 import logging
@@ -42,7 +46,7 @@ TZ_SHANGHAI = timezone(timedelta(hours=8))
 app = FastAPI(
     title="Anime Tracker API",
     description="自动化追番系统 — Python 后端服务",
-    version="1.0.0",
+    version="0.1",
 )
 
 # 允许跨域（内网使用）
@@ -92,7 +96,7 @@ def health_check():
     """1. 健康检查"""
     return {
         "status": "ok",
-        "version": "1.0.0",
+        "version": "0.1",
         "timestamp": datetime.now(TZ_SHANGHAI).isoformat(),
         "services": {
             "database": _check_db(),
