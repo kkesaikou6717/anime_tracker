@@ -74,6 +74,20 @@ class QBitManager:
     # 种子操作
     # ================================================================
 
+    @staticmethod
+    def _add_accepted(response: httpx.Response) -> bool:
+        """Support legacy plain text and qBittorrent 5.3 per-request counters."""
+        if not response.is_success:
+            return False
+        if response.status_code == 204 or response.text.strip() == "Ok.":
+            return True
+        try:
+            result = response.json()
+            return (isinstance(result, dict) and result.get("failure_count") == 0
+                    and (result.get("success_count", 0) > 0 or result.get("pending_count", 0) > 0))
+        except (ValueError, TypeError):
+            return False
+
     def add_torrent(self, magnet_or_url: str, save_path: str = None,
                     category: str = "anime") -> bool:
         """
@@ -99,7 +113,7 @@ class QBitManager:
 
         try:
             resp = self.client.post("/api/v2/torrents/add", data=form_data)
-            if resp.status_code == 204 or (resp.status_code == 200 and resp.text.strip() == "Ok."):
+            if self._add_accepted(resp):
                 logger.info(f"种子已添加: {magnet_or_url[:80]}...")
                 return True
             else:
@@ -121,7 +135,7 @@ class QBitManager:
 
         try:
             resp = self.client.post("/api/v2/torrents/add", files=files, data=data)
-            if resp.status_code == 204 or (resp.status_code == 200 and resp.text.strip() == "Ok."):
+            if self._add_accepted(resp):
                 logger.info("种子文件已添加")
                 return True
             else:

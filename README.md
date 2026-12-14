@@ -1,6 +1,6 @@
 # Anime Tracker — Python 后端服务
 
-> 自动化追番系统 | v0.3 | Raana (Dev)
+> 自动化追番系统 | v0.3.1 | Raana (Dev)
 
 ## 项目结构
 

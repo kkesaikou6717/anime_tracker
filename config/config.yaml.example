@@ -23,6 +23,7 @@ anime_tracker:
 
   # TMM 配置
   tmm:
+    # anime_root: "/media/Anime"  # TMM 容器内的归档根目录，默认与本服务一致
     api_url: "http://__TMM_HOST__:__TMM_PORT__"
     # api_key 通过环境变量 TMM_API_KEY 传入
 
@@ -52,4 +53,4 @@ anime_tracker:
   # Bangumi API
   bangumi:
     api_base: "https://api.bgm.tv"
-    user_agent: "AnimeTracker/0.3 (https://github.com/kkesaikou6717/anime_tracker)"
+    user_agent: "AnimeTracker/0.3.1 (https://github.com/kkesaikou6717/anime_tracker)"

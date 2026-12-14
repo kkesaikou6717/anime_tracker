@@ -38,3 +38,12 @@ class QBitResponseTest(unittest.TestCase):
                         with self.assertRaises(RuntimeError):
                             qb._ensure_auth()
                     self.assertEqual(qb._authenticated, expected)
+
+    def test_add_responses(self):
+        import httpx
+        from qb_manager import QBitManager
+        for success, pending, failed, expected in [(1, 0, 0, True), (0, 1, 0, True), (0, 0, 1, False), (0, 0, 0, False)]:
+            result = {"success_count": success, "pending_count": pending, "failure_count": failed}
+            self.assertEqual(QBitManager._add_accepted(httpx.Response(200, json=result)), expected)
+        self.assertTrue(QBitManager._add_accepted(httpx.Response(200, text="Ok.")))
+        self.assertFalse(QBitManager._add_accepted(httpx.Response(500, text="Ok.")))

@@ -22,7 +22,7 @@ import config, db
 logger = logging.getLogger(__name__)
 
 TZ_SHANGHAI = timezone(timedelta(hours=8))
-VERSION = "0.3"
+VERSION = "0.3.1"
 
 
 def _now_iso() -> str:
@@ -54,7 +54,7 @@ def _measure(category: str, item: str, fn: Callable[[float], Tuple[str, str, str
 def _net_bangumi(timeout: float):
     cfg = config.get_bangumi_config()
     base = cfg.get("api_base", "https://api.bgm.tv").rstrip("/")
-    headers = {"User-Agent": cfg.get("user_agent", "AnimeTracker/0.3")}
+    headers = {"User-Agent": cfg.get("user_agent", "AnimeTracker/0.3.1")}
     if cfg.get("api_key"):
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
     with httpx.Client(timeout=timeout, follow_redirects=True) as c:
@@ -109,8 +109,8 @@ def _net_qb_torrents(timeout: float):
 def _net_tmm(timeout: float):
     from tmm_trigger import get_tmm
     tmm = get_tmm()
-    r = tmm.client.get("/api/tvshow", timeout=timeout)
-    if r.status_code in (200, 500):
+    r = tmm.client.post("/api/tvshow", json=[], timeout=timeout)
+    if r.status_code == 200 and r.json().get("message") == "commands prepared":
         return "ok", f"HTTP {r.status_code}", None
     if r.status_code == 403:
         return "failed", "HTTP 403（API Key 错误）", "检查 TMM_API_KEY"

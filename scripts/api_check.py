@@ -46,8 +46,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
 TZ_SHANGHAI = timezone(timedelta(hours=8))
 
-UA_DEFAULT = "AnimeTracker/api-check/0.3"
-UA_BANGUMI = "AnimeTracker/0.3 (https://github.com/kkesaikou6717/anime_tracker)"
+UA_DEFAULT = "AnimeTracker/api-check/0.3.1"
+UA_BANGUMI = "AnimeTracker/0.3.1 (https://github.com/kkesaikou6717/anime_tracker)"
 
 
 # ================================================================
@@ -381,11 +381,11 @@ def run_external_checks(settings, timeout, send_notify):
     else:
         t0 = time.monotonic()
         try:
-            code, _, _ = http_request(
-                f"{settings['tmm_url']}/api/tvshow",
+            code, _, body = http_request(
+                f"{settings['tmm_url']}/api/tvshow", method="POST", data=b"[]", content_type="application/json",
                 headers={"api-key": settings["tmm_api_key"]},
                 timeout=timeout)
-            if code in (200, 500):
+            if code == 200 and json.loads(body).get("message") == "commands prepared":
                 add("TMM HTTP API", "ok",
                     duration_ms=int((time.monotonic() - t0) * 1000))
             elif code == 403:

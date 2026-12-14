@@ -8,6 +8,7 @@
 
 import logging
 import shutil
+from xml.etree import ElementTree
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -368,6 +369,41 @@ def job_diagnostic_selfcheck():
         logger.error(f"每日自检异常: {e}")
 
 
+def _confirm_scrapes(anime_dir, notifier):
+    """Confirm episode metadata beside the archived video, even after file renaming."""
+    root = Path(anime_dir).resolve()
+    for row in db.get_pending_scrape():
+        folder = (root / _sanitize_dirname(row["title_cn"] or "Unknown")).resolve()
+        if folder.parent != root or not folder.is_dir():
+            continue
+        source = Path(row.get("file_path") or "")
+        if not row.get("file_path") or not source.exists():
+            continue
+        sources = [source] if source.is_file() else source.rglob("*")
+        extensions = (".mkv", ".mp4", ".avi", ".m4v", ".ts")
+        try:
+            sizes = {p.stat().st_size for p in sources if p.suffix.lower() in extensions and p.is_file()}
+        except OSError:
+            continue
+        for nfo in folder.rglob("*.nfo"):
+            try:
+                if nfo.is_symlink() or nfo.stat().st_size > 2_000_000:
+                    continue
+                episode = ElementTree.parse(nfo).getroot()
+                if episode.tag != "episodedetails" or not episode.findtext("title"):
+                    continue
+                if int(episode.findtext("episode")) != int(row["episode"]):
+                    continue
+                if not any(video.is_file() and video.stat().st_size in sizes
+                           for video in (nfo.with_suffix(ext) for ext in extensions)):
+                    continue
+            except (OSError, ElementTree.ParseError, TypeError, ValueError):
+                continue
+            db.update_download_status(download_id=row["id"], scraped=True)
+            notifier.notify_scrape_complete(row["title_cn"], row["episode"], dest_path=str(folder))
+            break
+
+
 def job_download_monitor():
     """每10分钟检查下载状态 → 复制到 Anime → 触发刮削"""
     logger.debug("[定时任务] 检查下载进度...")
@@ -378,6 +414,7 @@ def job_download_monitor():
     dirs = config.get_directories()
     anime_dir = dirs.get("anime", "/volume1/Video/已归档/Anime")
 
+    _confirm_scrapes(anime_dir, notifier)
     # 获取所有下载中/完成的种子
     torrents = qb.get_all_torrents()
 
@@ -426,17 +463,10 @@ def job_download_monitor():
                     continue
 
                 # 3️⃣ 触发 TMM 刮削（scope=new 只刮新品）
-                tmm_result = tmm.trigger_full_scrape()
+                tmm_result = tmm.trigger_full_scrape(dst_path)
 
                 if tmm_result.get("success"):
-                    db.update_download_status(
-                        torrent_hash=info_hash.upper(),
-                        scraped=True,
-                    )
-                    notifier.notify_scrape_complete(
-                        title_cn, episode,
-                        dest_path=str(dst_path),
-                    )
+                    logger.info("TMM 已提交，等待刮削结果: %s EP%s", title_cn, episode)
                 else:
                     logger.error(f"TMM 刮削失败 [{title_cn} EP{episode}]: "
                                  f"{tmm_result.get('error', '未知错误')}")
@@ -571,7 +601,7 @@ def job_retry_unscraped():
     unscraped = db.get_pending_scrape()
     if not unscraped:
         logger.info("没有待处理的未刮削记录")
-        return {"found": 0, "copied": 0, "scraped": 0, "errors": []}
+        return {"found": 0, "copied": 0, "scraped": 0, "submitted": 0, "errors": []}
 
     qb = get_qb()
     tmm = get_tmm()
@@ -579,7 +609,7 @@ def job_retry_unscraped():
     dirs = config.get_directories()
     anime_dir = dirs.get("anime", "/volume1/Video/已归档/Anime")
 
-    result = {"found": len(unscraped), "copied": 0, "scraped": 0, "errors": []}
+    result = {"found": len(unscraped), "copied": 0, "scraped": 0, "submitted": 0, "errors": []}
 
     for dh in unscraped:
         title_cn = dh.get("title_cn", "Unknown")
@@ -613,19 +643,11 @@ def job_retry_unscraped():
             continue
 
         # 触发 TMM 刮削
-        tmm_result = tmm.trigger_full_scrape()
+        tmm_result = tmm.trigger_full_scrape(dst_path)
 
         if tmm_result.get("success"):
-            if torchash:
-                db.update_download_status(torrent_hash=torchash.upper(), scraped=True)
-            else:
-                db.update_download_status(download_id=dh["id"], scraped=True)
-            result["scraped"] += 1
-            notifier.notify_scrape_complete(
-                title_cn, episode,
-                dest_path=str(dst_path),
-            )
-            logger.info(f"刮削完成: {title_cn} EP{episode}")
+            result["submitted"] += 1
+            logger.info("TMM 已提交，等待刮削结果: %s EP%s", title_cn, episode)
         else:
             err = tmm_result.get("error", "未知错误")
             logger.error(f"刮削失败 [{title_cn} EP{episode}]: {err}")
