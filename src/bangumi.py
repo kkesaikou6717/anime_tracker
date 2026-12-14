@@ -24,7 +24,7 @@ class BangumiAPI:
     def __init__(self):
         cfg = config.get_bangumi_config()
         self.base_url = cfg.get("api_base", self.BASE_URL)
-        self.user_agent = cfg.get("user_agent", "AnimeTracker/0.2")
+        self.user_agent = cfg.get("user_agent", "AnimeTracker/0.3")
         self.client = httpx.Client(
             base_url=self.base_url,
             headers={"User-Agent": self.user_agent},
@@ -103,7 +103,7 @@ class BangumiAPI:
                             "title_cn": item.get("name_cn", ""),
                             "title_jp": item.get("name", ""),
                             "summary": item.get("summary", ""),
-                            "image": item.get("images", {}).get("large", ""),
+                            "image": (item.get("images") or {}).get("large", ""),
                             "air_weekday": item.get("air_weekday"),
                             "total_episodes": item.get("total_episodes", 0),
                             "eps": item.get("eps", 0),

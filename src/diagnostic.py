@@ -22,7 +22,7 @@ import config, db
 logger = logging.getLogger(__name__)
 
 TZ_SHANGHAI = timezone(timedelta(hours=8))
-VERSION = "0.2"
+VERSION = "0.3"
 
 
 def _now_iso() -> str:
@@ -54,7 +54,7 @@ def _measure(category: str, item: str, fn: Callable[[float], Tuple[str, str, str
 def _net_bangumi(timeout: float):
     cfg = config.get_bangumi_config()
     base = cfg.get("api_base", "https://api.bgm.tv").rstrip("/")
-    headers = {"User-Agent": cfg.get("user_agent", "AnimeTracker/0.2")}
+    headers = {"User-Agent": cfg.get("user_agent", "AnimeTracker/0.3")}
     if cfg.get("api_key"):
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
     with httpx.Client(timeout=timeout, follow_redirects=True) as c:

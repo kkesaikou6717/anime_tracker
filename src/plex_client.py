@@ -44,7 +44,7 @@ class PlexClient:
 
         self.headers = {
             "Accept": "application/json",
-            "X-Plex-Client-Identifier": "anime-tracker-0.2",
+            "X-Plex-Client-Identifier": "anime-tracker-0.3",
             "X-Plex-Product": "Anime Tracker",
         }
         if self.token:

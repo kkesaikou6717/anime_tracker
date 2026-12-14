@@ -48,7 +48,7 @@ TZ_SHANGHAI = timezone(timedelta(hours=8))
 app = FastAPI(
     title="Anime Tracker API",
     description="自动化追番系统 — Python 后端服务",
-    version="0.2",
+    version="0.3",
 )
 
 # 允许跨域（内网使用）
@@ -114,7 +114,7 @@ def health_check():
     """1. 健康检查"""
     return {
         "status": "ok",
-        "version": "0.2",
+        "version": "0.3",
         "timestamp": datetime.now(TZ_SHANGHAI).isoformat(),
         "services": {
             "database": _check_db(),

@@ -5,7 +5,7 @@ version: '3.8'
 services:
   anime-tracker:
     build: .
-    image: lain6717/anime_tracker:0.2
+    image: lain6717/anime_tracker:0.3
     container_name: anime-tracker-test
     restart: unless-stopped
     ports:

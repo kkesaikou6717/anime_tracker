@@ -98,6 +98,8 @@ def check_and_clean_seeds() -> Dict:
         db.update_seeding_stats(info_hash, ratio, seeding_time)
 
         # 检查是否达标
+        if seeding_cfg.get("auto_cleanup") is not True:
+            continue
         if ratio >= min_ratio and seeding_time >= min_hours:
             logger.info(f"做种达标: {name} (ratio={ratio:.2f}, hours={seeding_time:.1f})")
 

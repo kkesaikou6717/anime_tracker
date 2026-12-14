@@ -33,6 +33,9 @@ def setup_logging():
     if Path(log_config_path).exists():
         with open(log_config_path, "r", encoding="utf-8") as f:
             log_config = yaml.safe_load(f)
+        for handler in log_config.get("handlers", {}).values():
+            if handler.get("filename"):
+                Path(handler["filename"]).parent.mkdir(parents=True, exist_ok=True)
         logging.config.dictConfig(log_config)
     else:
         # 降级：基础日志配置
@@ -53,7 +56,7 @@ def main():
     logger = logging.getLogger(__name__)
 
     logger.info("=" * 60)
-    logger.info("🎸 Anime Tracker v0.2 启动中...")
+    logger.info("🎸 Anime Tracker v0.3 启动中...")
     logger.info("=" * 60)
 
     # 2. 配置

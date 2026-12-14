@@ -46,8 +46,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
 TZ_SHANGHAI = timezone(timedelta(hours=8))
 
-UA_DEFAULT = "AnimeTracker/api-check/0.2"
-UA_BANGUMI = "AnimeTracker/0.2 (https://github.com/kkesaikou6717/anime_tracker)"
+UA_DEFAULT = "AnimeTracker/api-check/0.3"
+UA_BANGUMI = "AnimeTracker/0.3 (https://github.com/kkesaikou6717/anime_tracker)"
 
 
 # ================================================================

@@ -33,6 +33,7 @@ anime_tracker:
 
   # 做种管理
   seeding:
+    auto_cleanup: false  # 仅在确认归档可靠后开启
     min_ratio: 2.0
     min_seeding_time_hours: 24                # 24 小时
 
@@ -51,4 +52,4 @@ anime_tracker:
   # Bangumi API
   bangumi:
     api_base: "https://api.bgm.tv"
-    user_agent: "AnimeTracker/0.2 (https://github.com/kkesaikou6717/anime_tracker)"
+    user_agent: "AnimeTracker/0.3 (https://github.com/kkesaikou6717/anime_tracker)"
