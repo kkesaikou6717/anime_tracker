@@ -60,7 +60,7 @@ class QBitManager:
                 data={"username": self.username, "password": self.password},
             )
             resp.raise_for_status()
-            if resp.text == "Ok.":
+            if resp.status_code == 204 or (resp.status_code == 200 and resp.text.strip() == "Ok."):
                 self._authenticated = True
                 logger.debug("qBittorrent 登录成功")
             else:
@@ -99,7 +99,7 @@ class QBitManager:
 
         try:
             resp = self.client.post("/api/v2/torrents/add", data=form_data)
-            if resp.text == "Ok.":
+            if resp.status_code == 204 or (resp.status_code == 200 and resp.text.strip() == "Ok."):
                 logger.info(f"种子已添加: {magnet_or_url[:80]}...")
                 return True
             else:
@@ -121,7 +121,7 @@ class QBitManager:
 
         try:
             resp = self.client.post("/api/v2/torrents/add", files=files, data=data)
-            if resp.text == "Ok.":
+            if resp.status_code == 204 or (resp.status_code == 200 and resp.text.strip() == "Ok."):
                 logger.info("种子文件已添加")
                 return True
             else:

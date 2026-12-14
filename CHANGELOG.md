@@ -2,6 +2,7 @@
 
 ## v0.3（2026-12-14）
 
+- 兼容 qBittorrent EE 5.3 登录成功返回 HTTP 204 的情况。
 - 修复 Bangumi 图片字段为空时整个季度列表为空的问题。
 - 首次启动自动创建日志目录，容器健康检查读取追番列表，避免反复登录 qBittorrent。
 - 默认关闭做种达标后的自动删除。仅显式设置 anime_tracker.seeding.auto_cleanup 为 true 时开启。旧的目录检查无法保证对应剧集已归档。

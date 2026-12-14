@@ -232,7 +232,7 @@ def qb_get(settings, path, timeout):
     text = body.decode("utf-8", errors="replace").strip()
     if code == 403:
         raise ConnectionError("IP 已被 qB 临时封禁（多次登录失败），请稍后再试")
-    if text != "Ok.":
+    if code != 204 and (code != 200 or text != "Ok."):
         raise ConnectionError(f"登录失败: {text}")
     m = re.search(r"SID=([^;]+)", hdrs.get("Set-Cookie", ""))
     if not m:
